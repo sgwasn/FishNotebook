@@ -7,7 +7,7 @@ import { saveAs } from 'file-saver'
 import { toPng } from 'html-to-image'
 import { formatCurrency } from './finance'
 import { getReceiptDataUrl } from './receiptStorage'
-import type { Category, CategoryTotal, DailyTrendPoint, LedgerEntry } from './types'
+import type { Category, CategoryTotal, LedgerEntry, PeriodSummaryPoint } from './types'
 
 interface ExportLedgerWorkbookInput {
   categories: Category[]
@@ -15,7 +15,7 @@ interface ExportLedgerWorkbookInput {
   reportMonthEntries: LedgerEntry[]
   expenseBreakdown: CategoryTotal[]
   incomeBreakdown: CategoryTotal[]
-  trendSeries: DailyTrendPoint[]
+  trendSeries: PeriodSummaryPoint[]
   insights: string[]
   reportMonthTitle: string
   expenseChartElement: HTMLElement | null
@@ -76,7 +76,7 @@ async function buildDetailSheet(
     { header: '分类', key: 'category', width: 16 },
     { header: '备注', key: 'note', width: 26 },
     { header: '金额', key: 'amount', width: 14 },
-    { header: '支付截图', key: 'receipt', width: 20 },
+    { header: '支付截图', key: 'receipt', width: 18 },
   ]
 
   const headerRow = sheet.getRow(1)
@@ -91,6 +91,9 @@ async function buildDetailSheet(
     }
     cell.border = {
       bottom: { style: 'thin', color: { argb: 'FFEAC5AF' } },
+      left: { style: 'thin', color: { argb: 'FFEAC5AF' } },
+      right: { style: 'thin', color: { argb: 'FFEAC5AF' } },
+      top: { style: 'thin', color: { argb: 'FFEAC5AF' } },
     }
   })
 
@@ -102,15 +105,26 @@ async function buildDetailSheet(
       category: category?.name ?? '未分类',
       note: entry.note || '无备注',
       amount: entry.type === 'expense' ? -entry.amount : entry.amount,
-      receipt: entry.receipt ? '附图' : '无',
+      receipt: '',
     })
 
-    row.height = entry.receipt ? 86 : 22
+    row.height = entry.receipt ? 84 : 24
     row.getCell('amount').numFmt = '"¥"#,##0.00;[Red]-"¥"#,##0.00'
     row.getCell('type').font = {
       color: { argb: entry.type === 'expense' ? 'FFE86A45' : 'FF1D9B77' },
       bold: true,
     }
+    row.eachCell((cell) => {
+      cell.alignment = { vertical: 'middle', horizontal: 'left' }
+      cell.border = {
+        top: { style: 'thin', color: { argb: 'FFE6D8CC' } },
+        left: { style: 'thin', color: { argb: 'FFE6D8CC' } },
+        right: { style: 'thin', color: { argb: 'FFE6D8CC' } },
+        bottom: { style: 'thin', color: { argb: 'FFE6D8CC' } },
+      }
+    })
+    row.getCell('type').alignment = { horizontal: 'center', vertical: 'middle' }
+    row.getCell('amount').alignment = { horizontal: 'right', vertical: 'middle' }
     row.getCell('receipt').alignment = { horizontal: 'center', vertical: 'middle' }
 
     if (index % 2 === 0) {
@@ -128,8 +142,8 @@ async function buildDetailSheet(
       if (receiptDataUrl) {
         const imageId = workbookImageId(sheet, receiptDataUrl)
         sheet.addImage(imageId, {
-          tl: { col: 5.15, row: row.number - 0.88 },
-          ext: { width: 72, height: 72 },
+          tl: { col: 5.2, row: row.number - 0.82 },
+          ext: { width: 66, height: 66 },
         })
       }
     }
@@ -205,6 +219,12 @@ async function buildSummarySheet(
   ;['A', 'D', 'G'].forEach((column) => {
     const cell = sheet.getCell(`${column}${categoryTableStartRow}`)
     cell.font = { bold: true, color: { argb: 'FF523B2D' } }
+    cell.border = {
+      top: { style: 'thin', color: { argb: 'FFE6D8CC' } },
+      left: { style: 'thin', color: { argb: 'FFE6D8CC' } },
+      right: { style: 'thin', color: { argb: 'FFE6D8CC' } },
+      bottom: { style: 'thin', color: { argb: 'FFE6D8CC' } },
+    }
   })
 
   buildCategorySummaryTable(sheet, input.expenseBreakdown, 16, 'A')
@@ -268,6 +288,20 @@ function buildCategorySummaryTable(
   sheet.getCell(`${nameColumn}${startRow}`).value = '分类'
   sheet.getCell(`${amountColumn}${startRow}`).value = '金额'
   sheet.getCell(`${shareColumn}${startRow}`).value = '占比'
+  ;[nameColumn, amountColumn, shareColumn].forEach((column) => {
+    const cell = sheet.getCell(`${column}${startRow}`)
+    cell.border = {
+      top: { style: 'thin', color: { argb: 'FFE6D8CC' } },
+      left: { style: 'thin', color: { argb: 'FFE6D8CC' } },
+      right: { style: 'thin', color: { argb: 'FFE6D8CC' } },
+      bottom: { style: 'thin', color: { argb: 'FFE6D8CC' } },
+    }
+    cell.fill = {
+      type: 'pattern',
+      pattern: 'solid',
+      fgColor: { argb: 'FFFFFBF7' },
+    }
+  })
 
   for (let offset = 0; offset < Math.max(rows.length, 4); offset += 1) {
     const row = rows[offset]
@@ -278,18 +312,40 @@ function buildCategorySummaryTable(
     sheet.getCell(`${amountColumn}${targetRow}`).value = row ? row.total : 0
     sheet.getCell(`${shareColumn}${targetRow}`).value = row ? row.shareLabel : '—'
     sheet.getCell(`${amountColumn}${targetRow}`).numFmt = '"¥"#,##0.00'
+    ;[nameColumn, amountColumn, shareColumn].forEach((column) => {
+      sheet.getCell(`${column}${targetRow}`).border = {
+        top: { style: 'thin', color: { argb: 'FFE6D8CC' } },
+        left: { style: 'thin', color: { argb: 'FFE6D8CC' } },
+        right: { style: 'thin', color: { argb: 'FFE6D8CC' } },
+        bottom: { style: 'thin', color: { argb: 'FFE6D8CC' } },
+      }
+    })
   }
 }
 
 function buildTrendTable(
   sheet: ExcelJS.Worksheet,
-  rows: DailyTrendPoint[],
+  rows: PeriodSummaryPoint[],
   startRow: number,
   startColumn: 'G',
 ) {
   sheet.getCell(`${startColumn}${startRow}`).value = '日期'
   sheet.getCell(`H${startRow}`).value = '收入'
   sheet.getCell(`I${startRow}`).value = '支出'
+  ;[startColumn, 'H', 'I'].forEach((column) => {
+    const cell = sheet.getCell(`${column}${startRow}`)
+    cell.border = {
+      top: { style: 'thin', color: { argb: 'FFE6D8CC' } },
+      left: { style: 'thin', color: { argb: 'FFE6D8CC' } },
+      right: { style: 'thin', color: { argb: 'FFE6D8CC' } },
+      bottom: { style: 'thin', color: { argb: 'FFE6D8CC' } },
+    }
+    cell.fill = {
+      type: 'pattern',
+      pattern: 'solid',
+      fgColor: { argb: 'FFFFFBF7' },
+    }
+  })
 
   rows.slice(-5).forEach((row, index) => {
     const targetRow = startRow + 1 + index
@@ -298,6 +354,14 @@ function buildTrendTable(
     sheet.getCell(`I${targetRow}`).value = row.expense
     sheet.getCell(`H${targetRow}`).numFmt = '"¥"#,##0.00'
     sheet.getCell(`I${targetRow}`).numFmt = '"¥"#,##0.00'
+    ;[startColumn, 'H', 'I'].forEach((column) => {
+      sheet.getCell(`${column}${targetRow}`).border = {
+        top: { style: 'thin', color: { argb: 'FFE6D8CC' } },
+        left: { style: 'thin', color: { argb: 'FFE6D8CC' } },
+        right: { style: 'thin', color: { argb: 'FFE6D8CC' } },
+        bottom: { style: 'thin', color: { argb: 'FFE6D8CC' } },
+      }
+    })
   })
 }
 

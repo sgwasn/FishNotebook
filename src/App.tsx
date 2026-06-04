@@ -46,14 +46,16 @@ import { parseBackupFile, saveLedgerBackup } from './backup'
 import { exportLedgerWorkbook } from './exportWorkbook'
 import {
   buildCategoryTotals,
-  buildDailyTrend,
   buildInsights,
   buildMonthlyEntries,
+  buildPeriodSeries,
+  buildYearlyEntries,
   formatCurrency,
   formatMonthTitle,
   getAverageDailyExpense,
   getBalance,
   getCategoryMap,
+  getPeriodLabel,
   getTopCategory,
   getTotalByType,
   sortEntries,
@@ -63,7 +65,15 @@ import {
   getReceiptPreviewUrl,
   saveReceiptFromFile,
 } from './receiptStorage'
-import type { Category, EntryDraft, EntryType, LedgerEntry, NewCategoryDraft, TabId } from './types'
+import type {
+  Category,
+  EntryDraft,
+  EntryType,
+  LedgerEntry,
+  NewCategoryDraft,
+  StatsPeriod,
+  TabId,
+} from './types'
 
 const STORAGE_KEYS = {
   entries: 'shark-ledger.entries',
@@ -138,6 +148,7 @@ function App() {
   const [editingEntryId, setEditingEntryId] = useState<string | null>(null)
   const [categoryDraft, setCategoryDraft] = useState<NewCategoryDraft>(emptyNewCategoryDraft)
   const [listFilter, setListFilter] = useState<'all' | EntryType>('all')
+  const [statsPeriod, setStatsPeriod] = useState<StatsPeriod>('monthly')
   const [exportMessage, setExportMessage] = useState<string>('')
   const [isExporting, setIsExporting] = useState(false)
   const [isBackingUp, setIsBackingUp] = useState(false)
@@ -172,6 +183,7 @@ function App() {
   const sortedEntries = sortEntries(entries)
   const today = new Date()
   const currentMonthEntries = buildMonthlyEntries(entries, today)
+  const currentYearEntries = buildYearlyEntries(entries, today)
   const latestEntryDate = sortedEntries.length > 0 ? parseISO(sortedEntries[0].date) : today
   const reportAnchor = currentMonthEntries.length > 0 ? today : latestEntryDate
   const reportMonthEntries =
@@ -179,18 +191,29 @@ function App() {
   const reportMonthTitle = formatMonthTitle(reportAnchor)
   const categoryMap = getCategoryMap(categories)
 
-  const monthIncome = getTotalByType(reportMonthEntries, 'income')
-  const monthExpense = getTotalByType(reportMonthEntries, 'expense')
+  const monthlyEntries =
+    currentMonthEntries.length > 0 ? currentMonthEntries : buildMonthlyEntries(entries, latestEntryDate)
+  const yearlyEntries =
+    currentYearEntries.length > 0 ? currentYearEntries : buildYearlyEntries(entries, latestEntryDate)
+  const statsEntries = statsPeriod === 'monthly' ? monthlyEntries : yearlyEntries
+  const statsAnchor = statsPeriod === 'monthly' ? reportAnchor : latestEntryDate
+  const statsLabel = getPeriodLabel(statsPeriod)
+
+  const monthIncome = getTotalByType(monthlyEntries, 'income')
+  const monthExpense = getTotalByType(monthlyEntries, 'expense')
   const monthBalance = getBalance(monthIncome, monthExpense)
-  const expenseBreakdown = buildCategoryTotals(reportMonthEntries, categories, 'expense')
-  const incomeBreakdown = buildCategoryTotals(reportMonthEntries, categories, 'income')
-  const trendSeries = buildDailyTrend(reportMonthEntries, 10, reportAnchor)
+  const statsIncome = getTotalByType(statsEntries, 'income')
+  const statsExpense = getTotalByType(statsEntries, 'expense')
+  const statsBalance = getBalance(statsIncome, statsExpense)
+  const expenseBreakdown = buildCategoryTotals(statsEntries, categories, 'expense')
+  const incomeBreakdown = buildCategoryTotals(statsEntries, categories, 'income')
+  const trendSeries = buildPeriodSeries(statsEntries, statsPeriod, statsAnchor)
   const topExpenseCategory = getTopCategory(expenseBreakdown)
   const topIncomeCategory = getTopCategory(incomeBreakdown)
   const averageDailyExpense = getAverageDailyExpense(trendSeries)
   const insights = buildInsights({
-    income: monthIncome,
-    balance: monthBalance,
+    income: statsIncome,
+    balance: statsBalance,
     topExpenseCategory,
     topIncomeCategory,
     averageDailyExpense,
@@ -748,8 +771,20 @@ function App() {
               <div className="insight-panel panel">
                 <div className="panel-heading">
                   <div>
-                    <span className="section-kicker">本月洞察</span>
+                    <span className="section-kicker">{statsLabel}洞察</span>
                     <h2>账本会说话</h2>
+                  </div>
+                  <div className="segmented compact">
+                    <SegmentButton
+                      active={statsPeriod === 'monthly'}
+                      label="月度"
+                      onClick={() => setStatsPeriod('monthly')}
+                    />
+                    <SegmentButton
+                      active={statsPeriod === 'yearly'}
+                      label="年度"
+                      onClick={() => setStatsPeriod('yearly')}
+                    />
                   </div>
                 </div>
                 <div className="insight-list">
@@ -764,15 +799,15 @@ function App() {
 
               <div className="chart-grid">
                 <ChartCard
-                  title="支出分类占比"
-                  subtitle="看清钱主要花去了哪里"
+                  title={`${statsLabel}支出分类占比`}
+                  subtitle={`看清${statsLabel === '本月' ? '这个月' : '这一年'}钱主要花去了哪里`}
                   bodyClassName="chart-card-body"
                 >
                   <ExpenseBreakdownChart data={expenseBreakdown} />
                 </ChartCard>
                 <ChartCard
-                  title="近 10 天收支走势"
-                  subtitle="收入和支出一眼就能对比"
+                  title={statsPeriod === 'monthly' ? '近 10 天收支走势' : '年度月度收支走势'}
+                  subtitle={statsPeriod === 'monthly' ? '收入和支出一眼就能对比' : '按月份观察全年现金流变化'}
                   bodyClassName="chart-card-body"
                 >
                   <TrendChart data={trendSeries} />
@@ -781,7 +816,7 @@ function App() {
 
               <div className="metric-grid">
                 <MetricCard
-                  label="最大支出分类"
+                  label={`${statsLabel}最大支出分类`}
                   value={topExpenseCategory ? topExpenseCategory.name : '暂无'}
                   note={
                     topExpenseCategory
@@ -790,7 +825,7 @@ function App() {
                   }
                 />
                 <MetricCard
-                  label="最强收入来源"
+                  label={`${statsLabel}最强收入来源`}
                   value={topIncomeCategory ? topIncomeCategory.name : '暂无'}
                   note={
                     topIncomeCategory
@@ -799,10 +834,31 @@ function App() {
                   }
                 />
                 <MetricCard
-                  label="本月流水笔数"
-                  value={`${reportMonthEntries.length} 笔`}
-                  note="明细、分类和趋势图会同步刷新"
+                  label={`${statsLabel}流水笔数`}
+                  value={`${statsEntries.length} 笔`}
+                  note={statsPeriod === 'monthly' ? '月度明细、分类和趋势图会同步刷新' : '年度分类和月度走势会同步刷新'}
                 />
+              </div>
+
+              <div className="panel ranked-panel">
+                <div className="panel-heading">
+                  <div>
+                    <span className="section-kicker">{statsLabel}分类排行</span>
+                    <h2>支出与收入双榜单</h2>
+                  </div>
+                </div>
+                <div className="ranked-grid">
+                  <CategoryRankingList
+                    title={`${statsLabel}支出排行`}
+                    emptyText={`还没有${statsLabel === '本月' ? '本月' : '本年'}支出数据`}
+                    items={expenseBreakdown}
+                  />
+                  <CategoryRankingList
+                    title={`${statsLabel}收入排行`}
+                    emptyText={`还没有${statsLabel === '本月' ? '本月' : '本年'}收入数据`}
+                    items={incomeBreakdown}
+                  />
+                </div>
               </div>
             </section>
           ) : null}
@@ -1183,7 +1239,7 @@ function ExpenseBreakdownChart({ data }: { data: ReturnType<typeof buildCategory
   )
 }
 
-function TrendChart({ data }: { data: ReturnType<typeof buildDailyTrend> }) {
+function TrendChart({ data }: { data: ReturnType<typeof buildPeriodSeries> }) {
   return (
     <ResponsiveContainer width="100%" height={280}>
       <AreaChart data={data} margin={{ top: 16, right: 12, left: 0, bottom: 0 }}>
@@ -1223,6 +1279,44 @@ function TrendChart({ data }: { data: ReturnType<typeof buildDailyTrend> }) {
         <Area type="monotone" dataKey="expense" stroke="#ff8b63" fill="url(#expenseGradient)" strokeWidth={3} />
       </AreaChart>
     </ResponsiveContainer>
+  )
+}
+
+function CategoryRankingList({
+  title,
+  emptyText,
+  items,
+}: {
+  title: string
+  emptyText: string
+  items: ReturnType<typeof buildCategoryTotals>
+}) {
+  return (
+    <section className="ranking-list">
+      <div className="ranking-list-head">
+        <h3>{title}</h3>
+      </div>
+      {items.length === 0 ? (
+        <div className="ranking-empty">
+          <p>{emptyText}</p>
+        </div>
+      ) : (
+        <div className="ranking-list-body">
+          {items.map((item, index) => (
+            <article key={item.id} className="ranking-row">
+              <span className="ranking-order">{index + 1}</span>
+              <span className="ranking-name">
+                <i style={{ backgroundColor: item.color }} />
+                {item.icon} {item.name}
+              </span>
+              <span className="ranking-meta">
+                {formatCurrency(item.total)} · {item.shareLabel}
+              </span>
+            </article>
+          ))}
+        </div>
+      )}
+    </section>
   )
 }
 

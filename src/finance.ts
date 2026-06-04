@@ -1,12 +1,23 @@
 import {
   compareDesc,
   eachDayOfInterval,
+  eachMonthOfInterval,
   format,
   isSameMonth,
+  isSameYear,
   parseISO,
+  startOfYear,
   subDays,
 } from 'date-fns'
-import type { Category, CategoryTotal, DailyTrendPoint, EntryType, LedgerEntry } from './types'
+import type {
+  Category,
+  CategoryTotal,
+  DailyTrendPoint,
+  EntryType,
+  LedgerEntry,
+  PeriodSummaryPoint,
+  StatsPeriod,
+} from './types'
 
 const currencyFormatter = new Intl.NumberFormat('zh-CN', {
   style: 'currency',
@@ -35,6 +46,10 @@ export function sortEntries(entries: LedgerEntry[]) {
 
 export function buildMonthlyEntries(entries: LedgerEntry[], anchorDate: Date) {
   return sortEntries(entries).filter((entry) => isSameMonth(parseISO(entry.date), anchorDate))
+}
+
+export function buildYearlyEntries(entries: LedgerEntry[], anchorDate: Date) {
+  return sortEntries(entries).filter((entry) => isSameYear(parseISO(entry.date), anchorDate))
 }
 
 export function getTotalByType(entries: LedgerEntry[], type: EntryType) {
@@ -117,7 +132,42 @@ export function buildDailyTrend(
   })
 }
 
-export function getAverageDailyExpense(rows: DailyTrendPoint[]) {
+export function buildPeriodSeries(
+  entries: LedgerEntry[],
+  period: StatsPeriod,
+  anchorDate: Date,
+): PeriodSummaryPoint[] {
+  if (period === 'monthly') {
+    return buildDailyTrend(entries, 10, anchorDate).map((row) => ({
+      key: row.date,
+      label: row.label,
+      income: row.income,
+      expense: row.expense,
+      balance: row.balance,
+    }))
+  }
+
+  const months = eachMonthOfInterval({
+    start: startOfYear(anchorDate),
+    end: anchorDate,
+  })
+
+  return months.map((monthDate) => {
+    const monthEntries = entries.filter((entry) => isSameMonth(parseISO(entry.date), monthDate))
+    const income = getTotalByType(monthEntries, 'income')
+    const expense = getTotalByType(monthEntries, 'expense')
+
+    return {
+      key: format(monthDate, 'yyyy-MM'),
+      label: format(monthDate, 'M月'),
+      income,
+      expense,
+      balance: income - expense,
+    }
+  })
+}
+
+export function getAverageDailyExpense(rows: Array<Pick<PeriodSummaryPoint, 'expense'>>) {
   const activeDays = rows.filter((row) => row.expense > 0)
   if (activeDays.length === 0) {
     return 0
@@ -139,7 +189,7 @@ export function buildInsights({
   topExpenseCategory: CategoryTotal | null
   topIncomeCategory: CategoryTotal | null
   averageDailyExpense: number
-  trendSeries: DailyTrendPoint[]
+  trendSeries: PeriodSummaryPoint[]
 }) {
   const savingsRate = income > 0 ? (balance / income) * 100 : 0
   const hottestExpenseDay = [...trendSeries].sort((left, right) => right.expense - left.expense)[0]
@@ -158,4 +208,8 @@ export function buildInsights({
       ? `${hottestExpenseDay.label} 的支出最高，单日花费 ${formatCurrency(hottestExpenseDay.expense)}，日均支出约为 ${formatCurrency(averageDailyExpense)}。`
       : `最近暂无明显支出峰值，当前日均支出约为 ${formatCurrency(averageDailyExpense)}。`,
   ]
+}
+
+export function getPeriodLabel(period: StatsPeriod) {
+  return period === 'monthly' ? '本月' : '本年'
 }

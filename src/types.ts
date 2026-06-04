@@ -2,6 +2,8 @@ export type EntryType = 'expense' | 'income'
 
 export type TabId = 'overview' | 'entries' | 'categories'
 
+export type StatsPeriod = 'monthly' | 'yearly'
+
 export interface Category {
   id: string
   type: EntryType
@@ -58,6 +60,14 @@ export interface CategoryTotal {
 
 export interface DailyTrendPoint {
   date: string
+  label: string
+  income: number
+  expense: number
+  balance: number
+}
+
+export interface PeriodSummaryPoint {
+  key: string
   label: string
   income: number
   expense: number
